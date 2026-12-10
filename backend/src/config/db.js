@@ -1,27 +1,9 @@
-const { Sequelize } = require("sequelize");
-require("dotenv").config(); 
+const mongoose = require("mongoose");
+const { env } = require("./env");
 
-// Initialize Sequelize instance
-const sequelize = new Sequelize(
-  process.env.DB_NAME || "finance_tracker", 
-  process.env.DB_USER || "root", 
-  process.env.DB_PASSWORD || "", 
-  {
-    host: process.env.DB_HOST || "localhost",
-    dialect: "mysql", 
-    logging: false, 
-  }
-);
+async function connectDb() {
+  await mongoose.connect(env.mongoUrl);
+  console.log("Connected to MongoDB");
+}
 
-// Test Database Connection
-(async () => {
-  try {
-    await sequelize.authenticate();
-    console.log("Connected to the MySQL database successfully!");
-  } catch (error) {
-    console.error("Failed to connect to the MySQL database:", error);
-    process.exit(1); // Exit if connection fails
-  }
-})();
-
-module.exports = sequelize;
+module.exports = { connectDb };

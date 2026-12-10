@@ -1,65 +1,26 @@
+const bcrypt = require("bcryptjs");
 const User = require("../models/User");
+const { HttpError } = require("../utils/httpError");
 
-// Fetch User Profile
-const getUserProfile = async (req, res) => {
-  try {
-    const { id: userId } = req.user; // Ensure JWT middleware sets req.user
-
-    if (!userId) {
-      return res.status(400).json({ message: "User ID is missing" });
-    }
-
-    // Fetch user by ID
-    const user = await User.findById(userId).select("id username email createdAt");
-
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    // Log and send user data
-    console.log("Fetched user data:", user);
-    res.status(200).json(user);
-  } catch (error) {
-    console.error("Error fetching user profile:", error);
-    res.status(500).json({ message: "Server error", error: error.message });
-  }
+exports.getProfile = async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if (!user) throw new HttpError(404, "User not found");
+  res.json(user);
 };
 
-// Update User Profile
-const updateUserProfile = async (req, res) => {
-  try {
-    const { id: userId } = req.user;
-    const { username, email } = req.body;
-
-    // Validate request data
-    if (!userId || !username || !email) {
-      return res.status(400).json({ message: "All fields are required" });
-    }
-
-    // Update user by ID
-    const user = await User.findByIdAndUpdate(
-      userId,
-      { username, email },
-      { new: true, runValidators: true }
-    ).select("id username email");
-
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    // Log and send response
-    console.log("Updated user data:", user);
-    res.status(200).json({
-      message: "Profile updated successfully",
-      user,
-    });
-  } catch (error) {
-    console.error("Error updating user profile:", error);
-    res.status(500).json({ message: "Server error", error: error.message });
-  }
+exports.updateProfile = async (req, res) => {
+  const user = await User.findByIdAndUpdate(req.user.id, req.valid.body, { returnDocument: "after", runValidators: true });
+  if (!user) throw new HttpError(404, "User not found");
+  res.json({ message: "Profile updated successfully", user });
 };
 
-module.exports = {
-  getUserProfile,
-  updateUserProfile,
+exports.changePassword = async (req, res) => {
+  const { currentPassword, newPassword } = req.valid.body;
+  const user = await User.findById(req.user.id).select("+password_hash");
+  if (!user || !(await bcrypt.compare(currentPassword, user.password_hash))) {
+    throw new HttpError(400, "Current password is incorrect");
+  }
+  user.password_hash = await bcrypt.hash(newPassword, 12);
+  await user.save();
+  res.json({ message: "Password updated" });
 };

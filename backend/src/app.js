@@ -1,66 +1,32 @@
 const express = require("express");
 const cors = require("cors");
-const mongoose = require("mongoose");  // Mongoose connection
-require("dotenv").config();  // Load environment variables
-const authRoutes = require("./routes/authRoutes");
-const userRoutes = require("./routes/userRoutes");
-const transactions = require("./routes/transactionRoutes");
-const categories = require("./routes/categoryRoutes");
-const report = require("./routes/reportRoutes");
-const Notification = require("./routes/notificationRoutes"); 
+const helmet = require("helmet");
+const morgan = require("morgan");
+const { rateLimit } = require("express-rate-limit");
+const { env } = require("./config/env");
+const routes = require("./routes");
+const { notFound, errorHandler } = require("./middlewares/errorHandler");
 
-const app = express();
+function createApp() {
+  const app = express();
 
-// Enable CORS for Frontend
-app.use(cors({
-  origin: "http://localhost:3000",  // Frontend URL
-  credentials: true,  // Allow cookies
-}));
+  app.use(helmet());
+  app.use(cors({ origin: env.corsOrigins }));
+  app.use(express.json({ limit: "100kb" }));
+  if (env.nodeEnv !== "test") app.use(morgan("dev"));
 
-app.use(express.json());
+  app.get("/health", (req, res) => res.json({ status: "ok" }));
 
-// Connect to MongoDB
-const dbUrl = process.env.DB_URL;
-if (!dbUrl) {
-  console.error("MongoDB connection error: DB_URL is not defined in the environment variables.");
-  process.exit(1);
+  // Brute-force protection on credential endpoints.
+  app.use(
+    "/api/auth",
+    rateLimit({ windowMs: 15 * 60 * 1000, limit: env.nodeEnv === "test" ? 1000 : 50, standardHeaders: true, legacyHeaders: false })
+  );
+
+  app.use("/api", routes);
+  app.use(notFound);
+  app.use(errorHandler);
+  return app;
 }
 
-mongoose.connect(dbUrl).then(() => {
-  console.log("Connected to MongoDB");
-}).catch((err) => {
-  console.error("MongoDB connection error:", err.message);
-  process.exit(1); // Exit if connection fails
-});
-
-// Health Check Route
-app.get("/", (req, res) => {
-  res.status(200).json({ message: "Server is running" });
-});
-
-// API Routes
-app.use("/api/categories", categories);
-app.use("/api/auth", authRoutes);
-app.use("/api/user", userRoutes);
-app.use("/api/transaction", transactions);
-app.use("/api/report", report);
-app.use("/api/notification", Notification);
-
-// Catch-All for Unknown Routes
-app.use((req, res) => {
-  res.status(404).json({ message: "Endpoint not found" });
-});
-
-// Error Handling Middleware
-app.use((err, req, res, next) => {
-  console.error("Server Error:", err.stack || err.message || err);
-  res.status(500).json({
-    message: "An internal server error occurred",
-    error: err.message || "Unexpected error",
-  });
-});
-
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});
+module.exports = { createApp };

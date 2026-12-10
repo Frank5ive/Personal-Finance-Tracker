@@ -1,45 +1,24 @@
-const Notification = require('../models/Notification');
+const Notification = require("../models/Notification");
+const { HttpError } = require("../utils/httpError");
 
-// Create a new notification
-exports.createNotification = async (req, res) => {
-  try {
-    const { userId, title, message, type } = req.body;
-    const notification = new Notification({
-      userId,
-      title,
-      message,
-      type,
-    });
-    await notification.save();
-    res.status(201).json(notification);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to create notification' });
-  }
+exports.list = async (req, res) => {
+  const items = await Notification.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(50);
+  res.json({ items, unread: items.filter((n) => !n.read).length });
 };
 
-// Delete a notification
-exports.deleteNotification = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const result = await Notification.findByIdAndDelete(id);
-
-    if (result) {
-      res.status(200).json({ message: 'Notification deleted successfully' });
-    } else {
-      res.status(404).json({ error: 'Notification not found' });
-    }
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to delete notification' });
-  }
+exports.markRead = async (req, res) => {
+  const n = await Notification.findOneAndUpdate({ _id: req.valid.params.id, userId: req.user.id }, { read: true }, { returnDocument: "after" });
+  if (!n) throw new HttpError(404, "Notification not found");
+  res.json(n);
 };
 
-// Fetch notifications for a user
-exports.getNotifications = async (req, res) => {
-  try {
-    const { userId } = req.params;
-    const notifications = await Notification.find({ userId }).sort({ date: -1 });
-    res.status(200).json(notifications);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to fetch notifications' });
-  }
+exports.markAllRead = async (req, res) => {
+  await Notification.updateMany({ userId: req.user.id, read: false }, { read: true });
+  res.json({ message: "All notifications marked as read" });
+};
+
+exports.remove = async (req, res) => {
+  const result = await Notification.deleteOne({ _id: req.valid.params.id, userId: req.user.id });
+  if (!result.deletedCount) throw new HttpError(404, "Notification not found");
+  res.json({ message: "Notification deleted" });
 };

@@ -1,91 +1,34 @@
 const bcrypt = require("bcryptjs");
 const User = require("../models/User");
-const { generateToken } = require("../utils/tockenService");
+const Category = require("../models/Category");
+const defaultCategories = require("../utils/defaultCategories");
+const { generateToken } = require("../utils/tokenService");
+const { HttpError } = require("../utils/httpError");
 
-// Register User
-const registerUser = async (req, res) => {
-  try {
-    const { username, email, password } = req.body;
+// A fixed hash to compare against when the email is unknown, so timing doesn't reveal which emails exist.
+const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 12);
 
-    if (!username || !email || !password) {
-      return res.status(400).json({ message: "All fields are required" });
-    }
+exports.register = async (req, res) => {
+  const { username, email, password } = req.valid.body;
+  if (await User.exists({ email })) throw new HttpError(409, "Email is already registered");
 
-    // Check if user exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({ message: "Email is already registered" });
-    }
+  const user = await User.create({ username, email, password_hash: await bcrypt.hash(password, 12) });
+  await Category.insertMany(defaultCategories.map((c) => ({ ...c, userId: user._id })));
 
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Create new user
-    const user = new User({
-      username,
-      email,
-      password_hash: hashedPassword,
-    });
-    await user.save();
-
-    res.status(201).json({
-      message: "User registered successfully",
-      user: { id: user._id, username, email },
-    });
-  } catch (error) {
-    console.error("Error in registerUser:", error);
-    res.status(500).json({ message: "Server error", error });
-  }
+  res.status(201).json({ message: "User registered successfully", token: generateToken(user), user });
 };
 
-// Login User
-const loginUser = async (req, res) => {
-  try {
-    const { email, password } = req.body;
-    console.log(req.body);
-    if (!email || !password) {
-      return res.status(400).json({ message: "All fields are required" });
-    }
+exports.login = async (req, res) => {
+  const { email, password } = req.valid.body;
+  const user = await User.findOne({ email }).select("+password_hash");
+  const ok = await bcrypt.compare(password, user ? user.password_hash : DUMMY_HASH);
+  if (!user || !ok) throw new HttpError(401, "Invalid email or password");
 
-    // Check if user exists
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(404).json({ message: "User not found" });
-    }
-
-    // Compare password
-    const isValidPassword = await bcrypt.compare(password, user.password_hash);
-    if (!isValidPassword) {
-      return res.status(401).json({ message: "Invalid credentials" });
-    }
-
-    // Generate JWT with full user data
-    const token = generateToken(user.toJSON());
-
-    // Respond with token
-    res.status(200).json({
-      message: "Login successful",
-      token,
-      user: {
-        id: user._id,
-        username: user.username,
-        email: user.email,
-        createdAt: user.createdAt,
-      },
-    });
-  } catch (error) {
-    console.error("Error in loginUser:", error);
-    res.status(500).json({ message: "Server error", error });
-  }
+  res.json({ message: "Login successful", token: generateToken(user), user });
 };
 
-// Logout User
-const logoutUser = (req, res) => {
-  res.status(200).json({ message: "User logged out successfully" });
-};
-
-module.exports = {
-  registerUser,
-  loginUser,
-  logoutUser,
+exports.me = async (req, res) => {
+  const user = await User.findById(req.user.id);
+  if (!user) throw new HttpError(404, "User not found");
+  res.json(user);
 };

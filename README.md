@@ -1,211 +1,101 @@
 # Personal Finance Tracker
 
-## Overview
-Personal Finance Tracker is a web application designed to help users manage their income and expenses effectively. The backend is built with Node.js and Express, utilizing a MySQL database for storage. This application allows users to:
-- Track transactions (income and expenses)
-- Organize transactions by categories
-- Generate financial reports
-- Manage notifications and settings
+Track income and spending, stay inside monthly budgets, and save towards goals.
 
-This repository contains the backend API and test suite for the Personal Finance Tracker, ensuring a robust and reliable financial tracking system.
+- **Backend**: Node.js 22, Express 5, MongoDB (Mongoose 9), JWT auth, Zod validation
+- **Frontend**: React 19, Vite, Bootstrap 5.3 (react-bootstrap), Chart.js, light/dark mode
 
 ## Features
-- **Transaction Management**: Add, update, delete, and fetch transactions (income and expenses).
-- **Category Management**: Manage categories for transactions.
-- **Financial Reports**: Generate monthly and category-based reports.
-- **User Settings**: Update user settings such as currency and notifications preferences.
-- **Authentication**: JWT-based authentication to secure user data.
-- **Notifications**: Receive notifications for important updates or reminders.
-  
-## Technologies
-- **Backend**: Node.js, Express
-- **Database**: MySQL
-- **Authentication**: JWT (JSON Web Tokens)
-- **Testing**: Jest, Supertest
 
-## Project Structure
+- Accounts with hashed passwords, JWT sessions, login rate limiting
+- Transactions: add / edit / delete, search, filter by type, category and date, sort, pagination
+- Categories: sensible defaults on sign-up, add / rename / delete your own
+- Budgets: monthly limit per expense category, live progress, alerts at 80% and 100%
+- Savings goals: target, optional deadline, add or withdraw money
+- Dashboard: income, expenses, net, savings rate, change vs the previous period, monthly trend and spending breakdown
+- Export: CSV of transactions and a PDF summary
+- Per-user currency (display only) and a Bootstrap-based responsive, accessible UI
 
-```
-/personal-finance-tracker-backend
-├── /src
-│   ├── /controllers        # Logic to handle HTTP requests
-│   ├── /models             # Sequelize models for database tables
-│   ├── /middlewares        # Authentication & error handling
-│   ├── /routes             # Define API endpoints
-│   ├── /utils              # Utility functions (e.g., for token creation)
-│   ├── /config             # Configuration files (e.g., database connection)
-│   ├── app.js              # Main app entry point
-│   └── server.js           # Server setup
-├── /tests                  # API tests for endpoints
-│   └── dashboard.test.js   # Test file for the dashboard routes
-├── .env                    # Environment variables
-├── package.json            # Project dependencies
-└── README.md               # Project documentation
+## Quick start
+
+Prerequisites: Node.js 22.13+, and MongoDB (`docker compose up -d` starts one on `127.0.0.1:27017`).
+
+```bash
+# 1. API
+cd backend
+cp .env.example .env        # then set JWT_SECRET (see the comment inside)
+npm install
+npm run dev                 # http://localhost:3001
+
+# 2. Web app (second terminal)
+cd frontend/personal-finance-tracker-frontend
+npm install
+npm run dev                 # http://localhost:5173 (proxies /api to the API)
 ```
 
-## Installation
+The API refuses to start without `JWT_SECRET` and `MONGO_URL`.
 
-### Prerequisites
-Ensure that you have the following software installed:
-- **Node.js** (v14 or higher)
-- **MySQL** (or another supported SQL database)
-- **Jest** and **Supertest** for testing
+### Environment variables (backend)
 
-### Steps to Install
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `MONGO_URL` | none, required | e.g. `mongodb://127.0.0.1:27017/personal_finance_tracker` |
+| `JWT_SECRET` | none, required | long random string |
+| `JWT_EXPIRES_IN` | `1d` | |
+| `PORT` | `3001` | |
+| `CORS_ORIGINS` | `http://localhost:5173` | comma-separated; only needed when the web app is served from another origin |
 
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/your-username/personal-finance-tracker.git
-   cd personal-finance-tracker-backend
-   ```
+For a production build of the frontend, set `VITE_API_URL` (e.g. `https://api.example.com/api`) before `npm run build`.
 
-2. **Install dependencies**:
-   ```bash
-   npm install
-   ```
+## Tests
 
-3. **Set up the environment**:
-   Create a `.env` file and configure your database and other environment variables.
-   
-   Example `.env` file:
-   ```bash
-   NODE_ENV=development
-   DATABASE_URL=mysql://user:password@localhost:3306/personal_finance_tracker
-   JWT_SECRET=your-secret-key
-   ```
+```bash
+cd backend
+npm test                    # unit + HTTP-layer tests (no database needed)
+MONGO_URL_TEST=mongodb://127.0.0.1:27017/pft_test npm run test:integration   # full API tests; drops that database!
 
-4. **Create the database**:
-   Ensure your database is set up. You can run the migrations to create tables if necessary.
-
-5. **Start the server**:
-   ```bash
-   npm start
-   ```
-
-   The application will be available at `http://localhost:3000` (default port).
-
-## Running the Tests
-
-### Test Environment
-Before running tests, make sure your `NODE_ENV` is set to `test` in your `.env.test` file. This ensures that tests are run against a separate database.
-
-1. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-
-2. **Run the tests**:
-   ```bash
-   npm test
-   ```
-
-This will run the Jest test suite and execute all the defined API tests for the routes.
-
-## API Endpoints
-
-### Authentication
-- **POST /auth/login**  
-  Logs a user in and returns a JWT token.
-  - Request body:
-    ```json
-    {
-      "username": "testUser",
-      "password": "testPassword"
-    }
-    ```
-  - Response:
-    ```json
-    {
-      "token": "your-jwt-token"
-    }
-    ```
-
-### Dashboard
-- **GET /dashboard**  
-  Fetches a summary of the user's financial overview (e.g., balance, transactions count, etc.).
-
-- **POST /dashboard/add-transaction**  
-  Adds a new transaction (income or expense).
-  - Request body:
-    ```json
-    {
-      "amount": 100,
-      "category": "Food",
-      "date": "2024-12-23",
-      "type": "expense"
-    }
-    ```
-
-- **GET /dashboard/transactions**  
-  Fetches a list of all transactions for the authenticated user.
-
-- **PUT /dashboard/settings**  
-  Updates user settings (currency, notifications preferences).
-  - Request body:
-    ```json
-    {
-      "currency": "USD",
-      "notifications": true
-    }
-    ```
-
-## Testing with Supertest
-
-The backend API is tested using **Supertest**. The tests simulate real HTTP requests to the API endpoints and verify the responses, ensuring that everything works as expected.
-
-The test suite includes tests for:
-- Authentication
-- Transaction creation
-- Fetching transactions
-- Updating settings
-- Generating reports
-
-Example test suite for the `dashboard` endpoints (`/tests/dashboard.test.js`):
-
-```javascript
-const request = require("supertest");
-const app = require("../src/app");
-
-let authToken;
-
-beforeAll(async () => {
-  authToken = await getAuthTokenForTestUser(); // Retrieve token for the test user
-});
-
-test("GET /dashboard - should return dashboard overview", async () => {
-  const response = await request(app)
-    .get("/dashboard")
-    .set("Authorization", `Bearer ${authToken}`);
-
-  expect(response.status).toBe(200);
-  expect(response.body).toHaveProperty("overview");
-});
-
-test("POST /dashboard/add-transaction - should add a new transaction", async () => {
-  const transactionData = {
-    amount: 100,
-    category: "Food",
-    date: "2024-12-23",
-    type: "expense"
-  };
-
-  const response = await request(app)
-    .post("/dashboard/add-transaction")
-    .set("Authorization", `Bearer ${authToken}`)
-    .send(transactionData);
-
-  expect(response.status).toBe(201);
-  expect(response.body).toHaveProperty("message", "Transaction added successfully");
-});
+cd frontend/personal-finance-tracker-frontend
+npm test && npm run lint && npm run build
 ```
 
-## Contribution
+Use a throwaway database name for `MONGO_URL_TEST`: the integration suite drops it.
 
-Feel free to fork this project and contribute by creating issues or pull requests. Please ensure that your code adheres to the project's coding style and that all tests pass before submitting.
+## API overview
 
----
+All routes are under `/api`. Everything except register/login needs `Authorization: Bearer <token>`.
 
-### Notes:
-1. **Environment Variables**: Ensure that sensitive data like `JWT_SECRET` and database credentials are kept in `.env` files and not shared in public repositories.
-2. **Testing**: Always clean up test data after running tests to prevent pollution of the database.
+| Area | Endpoints |
+| --- | --- |
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me` |
+| Profile | `GET/PUT /user/profile`, `PUT /user/password` |
+| Transactions | `GET /transactions?page&limit&type&category&search&startDate&endDate&sort&order`, `POST /transactions`, `PUT/DELETE /transactions/:id` |
+| Categories | `GET/POST /categories`, `PUT/DELETE /categories/:id` |
+| Budgets | `GET /budgets?month=YYYY-MM`, `POST /budgets` (create or update by category), `DELETE /budgets/:id` |
+| Goals | `GET/POST /goals`, `PUT/DELETE /goals/:id`, `POST /goals/:id/contribute` (negative amount withdraws) |
+| Reports | `GET /reports/summary?startDate&endDate`, `GET /reports/export?format=csv\|pdf&startDate&endDate` |
+| Notifications | `GET /notifications`, `POST /notifications/read-all`, `POST /notifications/:id/read`, `DELETE /notifications/:id` |
 
+Errors are JSON: `{ "message": "...", "details": [...] }`.
+
+## Project layout
+
+```
+backend/src
+  app.js, server.js        app factory / entry point
+  config/                  env + database connection
+  middlewares/             auth, validation, error handling
+  schemas.js               Zod request schemas
+  models/                  Mongoose models
+  controllers/, routes/    HTTP layer
+  services/                budget alerts, report aggregation
+  python_script/           experimental forecasting script (not wired into the API)
+frontend/personal-finance-tracker-frontend/src
+  api/                     axios client + endpoint functions
+  context/                 auth, theme, toasts
+  components/, pages/      UI
+```
+
+## Notes
+
+- Amounts are stored as JSON numbers rounded to 2 decimals; fine for personal use, but use integer minor units if this ever handles real settlement.
+- Changing the currency in Settings only changes how amounts are displayed; nothing is converted.

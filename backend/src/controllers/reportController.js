@@ -1,134 +1,55 @@
-const Transaction = require('../models/Transaction');
-const exportHelper = require('../utils/exportHelper');
-const { plotGraph } = require('../utils/plotHelper'); // Graph plotting utility
+const PDFDocument = require("pdfkit");
+const Transaction = require("../models/Transaction");
+const User = require("../models/User");
+const { buildSummary, resolvePeriod } = require("../services/reportService");
+const { toCsv } = require("../utils/csv");
 
-// Income Statement - Calculates Revenues, Expenses, and Net Income for a given period
-exports.generateIncomeStatement = async (req, res) => {
-  try {
-    const { startDate, endDate, format } = req.query;
-
-    // Fetch transactions within the date range for the user
-    const transactions = await Transaction.find({
-      userId: req.user.id,
-      date: { $gte: startDate, $lte: endDate },
-    });
-
-    const income = transactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
-    const expenses = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
-    const netIncome = income - expenses;
-
-    // Prepare report data
-    const report = {
-      title: `Income Statement from ${startDate} to ${endDate}`,
-      income,
-      expenses,
-      netIncome
-    };
-
-    // Prepare graph data
-    const graphData = {
-      dates: transactions.map(t => t.date),
-      amounts: transactions.map(t => t.amount),
-      type: 'Income/Expense'
-    };
-
-    // Plot the graph
-    const graphPath = await plotGraph(graphData, 'income-expense-trend');
-
-    if (format && ['csv', 'pdf', 'json'].includes(format.toLowerCase())) {
-      return exportHelper.exportReport(format, report, res, graphPath);
-    }
-
-    res.json(report);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to generate Income Statement' });
-  }
+exports.summary = async (req, res) => {
+  res.json(await buildSummary(req.user.id, req.valid.query));
 };
 
-// Cash Flow Statement - Calculates cash inflows and outflows for a given period
-exports.generateCashFlowStatement = async (req, res) => {
-  try {
-    const { startDate, endDate, format } = req.query;
+// Download transactions for a period as CSV, or a one-page PDF summary.
+exports.exportReport = async (req, res) => {
+  const { format, ...range } = req.valid.query;
+  const { start, end } = resolvePeriod(range);
+  const label = `${start.toISOString().slice(0, 10)}_to_${end.toISOString().slice(0, 10)}`;
 
-    // Fetch transactions within the date range for the user
-    const transactions = await Transaction.find({
-      userId: req.user.id,
-      date: { $gte: startDate, $lte: endDate },
-    });
-
-    const cashInflows = transactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
-    const cashOutflows = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
-    const netCashFlow = cashInflows - cashOutflows;
-
-    // Prepare report data
-    const report = {
-      title: `Cash Flow Statement from ${startDate} to ${endDate}`,
-      cashInflows,
-      cashOutflows,
-      netCashFlow
-    };
-
-    // Prepare graph data
-    const graphData = {
-      dates: transactions.map(t => t.date),
-      inflows: transactions.filter(t => t.type === 'income').map(t => t.amount),
-      outflows: transactions.filter(t => t.type === 'expense').map(t => t.amount),
-      type: 'Cash Flow'
-    };
-
-    // Plot the graph
-    const graphPath = await plotGraph(graphData, 'cash-flow-trend');
-
-    if (format && ['csv', 'pdf', 'json'].includes(format.toLowerCase())) {
-      return exportHelper.exportReport(format, report, res, graphPath);
-    }
-
-    res.json(report);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to generate Cash Flow Statement' });
+  if (format === "csv") {
+    const rows = await Transaction.find({ userId: req.user.id, date: { $gte: start, $lte: end } }).sort({ date: 1 }).lean();
+    const csv = toCsv(
+      [
+        { key: "date", label: "Date" },
+        { key: "type", label: "Type" },
+        { key: "category", label: "Category" },
+        { key: "description", label: "Description" },
+        { key: "amount", label: "Amount" },
+      ],
+      rows
+    );
+    res.type("text/csv").attachment(`transactions_${label}.csv`).send(csv);
+    return;
   }
-};
 
-// Balance Sheet - Calculates Assets, Liabilities, and Equity
-exports.generateBalanceSheet = async (req, res) => {
-  try {
-    const { date, format } = req.query;
+  const [summary, user] = await Promise.all([buildSummary(req.user.id, range), User.findById(req.user.id)]);
+  const money = (n) => `${user.currency} ${n.toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 
-    // Fetch transactions up to the given date for the user
-    const transactions = await Transaction.find({
-      userId: req.user.id,
-      date: { $lte: date },
-    });
-
-    const assets = transactions.filter(t => t.type === 'income').reduce((acc, t) => acc + t.amount, 0);
-    const liabilities = transactions.filter(t => t.type === 'expense').reduce((acc, t) => acc + t.amount, 0);
-    const equity = assets - liabilities;
-
-    // Prepare report data
-    const report = {
-      title: `Balance Sheet as of ${date}`,
-      assets,
-      liabilities,
-      equity
-    };
-
-    // Prepare graph data
-    const graphData = {
-      dates: transactions.map(t => t.date),
-      assets: transactions.filter(t => t.type === 'income').map(t => t.amount),
-      liabilities: transactions.filter(t => t.type === 'expense').map(t => t.amount),
-      type: 'Balance Sheet'
-    };
-
-    // Plot the graph
-    const graphPath = await plotGraph(graphData, 'balance-sheet-trend');
-
-    if (format && ['csv', 'pdf', 'json'].includes(format.toLowerCase())) {
-      return exportHelper.exportReport(format, report, res, graphPath);
-    }
-
-    res.json(report);
-  } catch (error) {
-    res.status(500).json({ error: 'Failed to generate Balance Sheet' });
+  res.type("application/pdf").attachment(`summary_${label}.pdf`);
+  const doc = new PDFDocument({ margin: 50 });
+  doc.pipe(res);
+  doc.fontSize(20).text("Financial summary", { align: "center" });
+  doc.fontSize(10).fillColor("#666").text(`${label.replace("_to_", " to ")}`, { align: "center" }).moveDown();
+  doc.fillColor("#000").fontSize(12);
+  doc.text(`Income: ${money(summary.income)}`).text(`Expenses: ${money(summary.expenses)}`).text(`Net: ${money(summary.net)}`);
+  if (summary.savingsRate !== null) doc.text(`Savings rate: ${summary.savingsRate}%`);
+  doc.moveDown().fontSize(14).text("Spending by category").fontSize(11).moveDown(0.5);
+  const expenses = summary.byCategory.filter((c) => c.type === "expense");
+  const max = Math.max(1, ...expenses.map((c) => c.total));
+  for (const c of expenses) {
+    const y = doc.y;
+    doc.text(c.category, 50, y, { width: 140 });
+    doc.rect(195, y + 2, Math.max(2, (c.total / max) * 200), 9).fill("#0d6efd");
+    doc.fillColor("#000").text(money(c.total), 410, y, { width: 140, align: "right" });
+    doc.y = y + 18;
   }
+  doc.end();
 };

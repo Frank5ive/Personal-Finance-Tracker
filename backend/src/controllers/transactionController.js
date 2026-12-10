@@ -1,161 +1,51 @@
-const Transaction = require('../models/Transaction');
+const Transaction = require("../models/Transaction");
+const { checkBudget } = require("../services/budgetAlerts");
+const { HttpError } = require("../utils/httpError");
 
-// Add Transaction
-const addTransaction = async (req, res) => {
-  try {
-    const { type, amount, category, description, date } = req.body;
-    const userId = req.user.id;
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-    const transaction = new Transaction({
-      userId,
-      type,
-      amount,
-      category,
-      description,
-      date,
-    });
-    await transaction.save();
-
-    res.status(201).json(transaction);
-  } catch (error) {
-    console.error('Error adding transaction:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
+exports.list = async (req, res) => {
+  const { page, limit, type, category, search, startDate, endDate, sort, order } = req.valid.query;
+  const filter = { userId: req.user.id };
+  if (type) filter.type = type;
+  if (category) filter.category = category;
+  if (search) filter.description = { $regex: escapeRegex(search), $options: "i" };
+  if (startDate || endDate) {
+    filter.date = {};
+    if (startDate) filter.date.$gte = startDate;
+    if (endDate) filter.date.$lte = endDate;
   }
+
+  const dir = order === "asc" ? 1 : -1;
+  const [items, total] = await Promise.all([
+    Transaction.find(filter)
+      .sort({ [sort]: dir, _id: dir })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    Transaction.countDocuments(filter),
+  ]);
+  res.json({ items, total, page, pages: Math.max(1, Math.ceil(total / limit)) });
 };
 
-// Update Transaction
-const updateTransaction = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { type, amount, category, description, date } = req.body;
-    const userId = req.user.id;
-
-    const transaction = await Transaction.findOne({ _id: id, userId });
-
-    if (!transaction) {
-      return res.status(404).json({ message: 'Transaction not found' });
-    }
-
-    transaction.type = type;
-    transaction.amount = amount;
-    transaction.category = category;
-    transaction.description = description;
-    transaction.date = date;
-    await transaction.save();
-
-    res.status(200).json(transaction);
-  } catch (error) {
-    console.error('Error updating transaction:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
+exports.add = async (req, res) => {
+  const transaction = await Transaction.create({ ...req.valid.body, userId: req.user.id });
+  await checkBudget(req.user.id, transaction);
+  res.status(201).json(transaction);
 };
 
-// Delete Transaction
-const deleteTransaction = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const userId = req.user.id;
-
-    const transaction = await Transaction.findOne({ _id: id, userId });
-
-    if (!transaction) {
-      return res.status(404).json({ message: 'Transaction not found' });
-    }
-
-    await transaction.remove();
-    res.status(200).json({ message: 'Transaction deleted successfully' });
-  } catch (error) {
-    console.error('Error deleting transaction:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
+exports.update = async (req, res) => {
+  const transaction = await Transaction.findOneAndUpdate(
+    { _id: req.valid.params.id, userId: req.user.id },
+    req.valid.body,
+    { returnDocument: "after", runValidators: true }
+  );
+  if (!transaction) throw new HttpError(404, "Transaction not found");
+  await checkBudget(req.user.id, transaction);
+  res.json(transaction);
 };
 
-// Get Transactions
-const getTransactions = async (req, res) => {
-  try {
-    const userId = req.user.id;
-
-    const transactions = await Transaction.find({ userId }).sort({ date: -1 });
-
-    res.status(200).json(transactions);
-  } catch (error) {
-    console.error('Error fetching transactions:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
-};
-
-const getTransactionsByUserId = async (req, res) => {
-  try {
-    const { userId } = req.params;  // Extract userId from route params
-
-    const transactions = await Transaction.find({ userId }).sort({ date: -1 });
-
-    if (!transactions || transactions.length === 0) {
-      return res.status(404).json({ message: 'No transactions found for this user' });
-    }
-
-    res.status(200).json(transactions);
-  } catch (error) {
-    console.error('Error fetching transactions:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
-};
-
-const getSummary = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30); // 30 days ago
-
-    // Fetch all transactions from the last 30 days
-    const transactions = await Transaction.find({
-      userId,
-      date: { $gte: thirtyDaysAgo },
-    });
-
-    let totalIncome = 0;
-    let totalExpenses = 0;
-
-    // Calculate total income and expenses
-    transactions.forEach((transaction) => {
-      if (transaction.type === 'income') {
-        totalIncome += parseFloat(transaction.amount);
-      } else if (transaction.type === 'expense') {
-        totalExpenses += parseFloat(transaction.amount);
-      }
-    });
-
-    // Calculate balance
-    const balance = totalIncome - totalExpenses;
-
-    // Calculate percentage change for income and expenses
-    const incomeChange = transactions.length
-      ? ((totalIncome / transactions[0].amount - 1) * 100).toFixed(2)
-      : 0;
-
-    const expensesChange = transactions.length
-      ? ((totalExpenses / transactions[0].amount - 1) * 100).toFixed(2)
-      : 0;
-
-    // Send the summary data
-    res.status(200).json({
-      balance,
-      income: totalIncome,
-      expenses: totalExpenses,
-      incomeChange: incomeChange,
-      expensesChange: expensesChange,
-    });
-  } catch (error) {
-    console.error('Error fetching summary data:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
-};
-
-module.exports = {
-  addTransaction,
-  updateTransaction,
-  deleteTransaction,
-  getTransactions,
-  getTransactionsByUserId,
-  getSummary,
+exports.remove = async (req, res) => {
+  const result = await Transaction.deleteOne({ _id: req.valid.params.id, userId: req.user.id });
+  if (!result.deletedCount) throw new HttpError(404, "Transaction not found");
+  res.json({ message: "Transaction deleted successfully" });
 };
