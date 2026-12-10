@@ -122,4 +122,57 @@ describe("API integration", { skip: !url && "set MONGO_URL_TEST to run" }, () =>
     const pdf = await request(app).get("/api/reports/export?format=pdf&startDate=2026-11-01&endDate=2026-11-30").set(auth);
     assert.match(pdf.headers["content-type"], /pdf/);
   });
+
+  // Date in the middle of a month `back` months before now (UTC).
+  const monthsAgo = (back) => {
+    const n = new Date();
+    return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() - back, 15)).toISOString();
+  };
+
+  test("forecast: insufficient history is reported, enough history is projected", async () => {
+    const { auth: fresh } = await signup("gina");
+    const none = (await request(app).get("/api/reports/forecast").set(fresh)).body;
+    has(none, { sufficient: false, monthsOfHistory: 0 });
+
+    const { auth: short } = await signup("henry-short");
+    for (const back of [2, 1]) await request(app).post("/api/transactions").set(short).send({ type: "expense", amount: 100, category: "Food", date: monthsAgo(back) });
+    has((await request(app).get("/api/reports/forecast").set(short)).body, { sufficient: false, monthsOfHistory: 2 });
+
+    const { auth } = await signup("henry");
+    const post = (b) => request(app).post("/api/transactions").set(auth).send(b);
+
+    for (const back of [4, 3, 2, 1]) {
+      await post({ type: "income", amount: 3000, category: "Salary", date: monthsAgo(back) });
+      await post({ type: "expense", amount: 1000, category: "Housing", date: monthsAgo(back) });
+      await post({ type: "expense", amount: 400, category: "Food", date: monthsAgo(back) });
+    }
+    const f = (await request(app).get("/api/reports/forecast?months=2").set(auth)).body;
+    assert.equal(f.sufficient, true);
+    assert.equal(f.forecast.length, 2);
+    assert.equal(f.forecast[0].month, new Date().toISOString().slice(0, 7));
+    assert.equal(f.forecast[0].income.value, 3000);
+    assert.equal(f.forecast[0].expenses.value, 1400);
+    assert.equal(f.categories[0].category, "Housing");
+    assert.equal((await request(app).get("/api/reports/forecast?months=99").set(auth)).status, 400);
+    assert.equal((await request(app).get("/api/reports/forecast")).status, 401);
+  });
+
+  test("budgets: projected month-end spend and at-risk flag", async () => {
+    const { auth } = await signup("irene");
+    const post = (b) => request(app).post("/api/transactions").set(auth).send(b);
+    for (const back of [3, 2, 1]) await post({ type: "expense", amount: 400, category: "Food", date: monthsAgo(back) });
+    await request(app).post("/api/budgets").set(auth).send({ category: "Food", limit: 300 });
+    await request(app).post("/api/budgets").set(auth).send({ category: "Transport", limit: 300 });
+
+    const items = (await request(app).get("/api/budgets").set(auth)).body.items;
+    const food = items.find((b) => b.category === "Food");
+    const transport = items.find((b) => b.category === "Transport");
+    assert.equal(food.projected, 400, "typical month (400) beats the 0 spent so far");
+    assert.equal(food.atRisk, true);
+    assert.equal(food.percent, 0, "not over budget yet, only projected to be");
+    assert.equal(transport.atRisk, false);
+
+    const past = (await request(app).get(`/api/budgets?month=${monthsAgo(1).slice(0, 7)}`).set(auth)).body.items[0];
+    assert.equal(past.projected, undefined, "no projection for past months");
+  });
 });

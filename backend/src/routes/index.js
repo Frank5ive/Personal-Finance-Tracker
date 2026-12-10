@@ -46,6 +46,7 @@ router.post("/goals/:id/contribute", validate({ ...id, body: s.contribution }), 
 router.delete("/goals/:id", validate(id), goal.remove);
 
 router.get("/reports/summary", validate({ query: s.periodQuery }), report.summary);
+router.get("/reports/forecast", validate({ query: s.forecastQuery }), report.forecast);
 router.get("/reports/export", validate({ query: s.exportQuery }), report.exportReport);
 
 router.get("/notifications", notif.list);

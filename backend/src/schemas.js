@@ -51,6 +51,7 @@ module.exports = {
     deadline: date.optional(),
   }),
   contribution: z.object({ amount: z.coerce.number().min(-1e12).max(1e12).refine((n) => n !== 0, "Cannot be zero") }),
+  forecastQuery: z.object({ months: z.coerce.number().int().min(1).max(6).default(3) }),
   periodQuery: z.object({ startDate: date.optional(), endDate: date.optional() }),
   exportQuery: z.object({
     startDate: date.optional(),

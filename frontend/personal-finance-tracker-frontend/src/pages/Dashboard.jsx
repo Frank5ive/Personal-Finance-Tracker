@@ -7,6 +7,7 @@ import { useAsync } from "../hooks";
 import { formatDate, formatMoney, progressVariant, toInputDate } from "../utils/format";
 import { CategoryChart, MonthlyChart } from "../components/charts";
 import { CardSkeleton, EmptyState, ErrorAlert } from "../components/Feedback";
+import Outlook from "../components/Outlook";
 import PageHeader from "../components/PageHeader";
 import StatCard from "../components/StatCard";
 import TransactionModal from "../components/TransactionModal";
@@ -24,13 +25,14 @@ export default function Dashboard() {
   const money = (n) => formatMoney(n, user.currency);
 
   const fetchAll = useCallback(async () => {
-    const [summary, recent, budgets, categories] = await Promise.all([
+    const [summary, recent, budgets, categories, forecast] = await Promise.all([
       api.reports.summary({ startDate: toInputDate(PERIODS[period][1]()) }),
       api.transactions.list({ limit: 6 }),
       api.budgets.list(),
       api.categories.list(),
+      api.reports.forecast(3),
     ]);
-    return { summary, recent: recent.items, budgets: budgets.items, categories };
+    return { summary, recent: recent.items, budgets: budgets.items, categories, forecast };
   }, [period]);
   const { data, loading, error, reload } = useAsync(fetchAll);
 
@@ -77,6 +79,8 @@ export default function Dashboard() {
               </Card>
             </Col>
           </Row>
+
+          <Outlook data={data.forecast} />
 
           <Row className="g-3">
             <Col lg={6}>

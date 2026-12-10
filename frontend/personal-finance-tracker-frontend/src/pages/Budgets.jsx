@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Alert, Button, Card, Col, Form, InputGroup, Modal, ProgressBar, Row } from "react-bootstrap";
+import { Alert, Badge, Button, Card, Col, Form, InputGroup, Modal, ProgressBar, Row } from "react-bootstrap";
 import * as api from "../api";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
@@ -72,6 +72,7 @@ export default function Budgets() {
 
   const totals = data?.budgets.reduce((a, b) => ({ limit: a.limit + b.limit, spent: a.spent + b.spent }), { limit: 0, spent: 0 });
   const over = data?.budgets.filter((b) => b.percent >= 100) ?? [];
+  const atRisk = data?.budgets.filter((b) => b.atRisk && b.percent < 100) ?? [];
 
   async function confirmDelete() {
     try {
@@ -95,6 +96,8 @@ export default function Budgets() {
 
       {data && over.length > 0 && <Alert variant="danger"><i className="bi bi-exclamation-octagon me-2" />Over budget: <strong>{over.map((b) => b.category).join(", ")}</strong></Alert>}
 
+      {data && atRisk.length > 0 && <Alert variant="warning"><i className="bi bi-graph-up-arrow me-2" />Projected to exceed by month end: <strong>{atRisk.map((b) => b.category).join(", ")}</strong></Alert>}
+
       {data && data.budgets.length === 0 && <Card body><EmptyState icon="pie-chart" title="No budgets yet">Pick an expense category and set a monthly limit.</EmptyState></Card>}
 
       {data && data.budgets.length > 0 && (
@@ -117,7 +120,11 @@ export default function Budgets() {
                     </div>
                     <div className="fs-5">{money(b.spent)} <small className="text-body-secondary">/ {money(b.limit)}</small></div>
                     <ProgressBar className="my-2" now={Math.min(b.percent, 100)} variant={progressVariant(b.percent)} label={`${b.percent}%`} aria-label={`${b.category} budget used`} />
-                    <small className={b.remaining < 0 ? "text-danger" : "text-body-secondary"}>{b.remaining < 0 ? `${money(-b.remaining)} over` : `${money(b.remaining)} left`}</small>
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                      <small className={b.remaining < 0 ? "text-danger" : "text-body-secondary"}>{b.remaining < 0 ? `${money(-b.remaining)} over` : `${money(b.remaining)} left`}</small>
+                      {b.atRisk && b.percent < 100 && <Badge bg="warning" text="dark"><i className="bi bi-graph-up-arrow me-1" />On track to exceed</Badge>}
+                    </div>
+                    {b.projected != null && <small className="text-body-secondary d-block">Projected by month end: {money(b.projected)}</small>}
                   </Card.Body>
                 </Card>
               </Col>

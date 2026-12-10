@@ -13,6 +13,7 @@ Track income and spending, stay inside monthly budgets, and save towards goals.
 - Budgets: monthly limit per expense category, live progress, alerts at 80% and 100%
 - Savings goals: target, optional deadline, add or withdraw money
 - Dashboard: income, expenses, net, savings rate, change vs the previous period, monthly trend and spending breakdown
+- Forecasting: expected income and expenses for this month and the next few, expected spend per category, and a month-end projection on every budget ("on track to exceed")
 - Export: CSV of transactions and a PDF summary
 - Per-user currency (display only) and a Bootstrap-based responsive, accessible UI
 
@@ -72,7 +73,7 @@ All routes are under `/api`. Everything except register/login needs `Authorizati
 | Categories | `GET/POST /categories`, `PUT/DELETE /categories/:id` |
 | Budgets | `GET /budgets?month=YYYY-MM`, `POST /budgets` (create or update by category), `DELETE /budgets/:id` |
 | Goals | `GET/POST /goals`, `PUT/DELETE /goals/:id`, `POST /goals/:id/contribute` (negative amount withdraws) |
-| Reports | `GET /reports/summary?startDate&endDate`, `GET /reports/export?format=csv\|pdf&startDate&endDate` |
+| Reports | `GET /reports/summary?startDate&endDate`, `GET /reports/forecast?months=1-6`, `GET /reports/export?format=csv\|pdf&startDate&endDate` |
 | Notifications | `GET /notifications`, `POST /notifications/read-all`, `POST /notifications/:id/read`, `DELETE /notifications/:id` |
 
 Errors are JSON: `{ "message": "...", "details": [...] }`.
@@ -87,13 +88,25 @@ backend/src
   schemas.js               Zod request schemas
   models/                  Mongoose models
   controllers/, routes/    HTTP layer
-  services/                budget alerts, report aggregation
-  python_script/           experimental forecasting script (not wired into the API)
+  services/                budget alerts, report aggregation, forecasting
 frontend/personal-finance-tracker-frontend/src
   api/                     axios client + endpoint functions
   context/                 auth, theme, toasts
   components/, pages/      UI
 ```
+
+## How forecasting works
+
+Forecasts run on **monthly totals** from your last 12 complete months (the current, partial month is never used as history). Personal data is short and noisy, so the methods are deliberately simple and explainable:
+
+- **Under 3 months of history:** no forecast. The API returns `sufficient: false` and the UI shows how much history you have.
+- **3-5 months:** the average of the last 3 months.
+- **6+ months:** damped-trend exponential smoothing, so a recent rise or fall fades instead of being extrapolated forever.
+- Each projection has an 80% likely range based on how much past months varied; it widens further into the future and never drops below zero.
+- Months with no transactions count as zero.
+- A budget's **projected month-end spend** is the larger of what you've already spent and your typical month for that category. With too little history it falls back to your daily pace once a week of the month has passed.
+
+These are estimates from past behaviour, not financial advice or guarantees.
 
 ## Notes
 

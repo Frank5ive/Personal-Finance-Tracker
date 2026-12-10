@@ -1,6 +1,7 @@
 const Budget = require("../models/Budget");
 const Category = require("../models/Category");
 const { spentByCategory } = require("../services/budgetAlerts");
+const { buildForecast, projectCategory } = require("../services/forecastService");
 const { monthKey } = require("../utils/dates");
 const { round2 } = require("../utils/money");
 const { HttpError } = require("../utils/httpError");
@@ -12,9 +13,18 @@ exports.list = async (req, res) => {
     Budget.find({ userId: req.user.id }).sort({ category: 1 }),
     spentByCategory(req.user.id, month),
   ]);
+  // Month-end projection only makes sense for the month in progress.
+  const live = month === monthKey(new Date());
+  const forecast = live && budgets.length ? await buildForecast(req.user.id, { months: 1 }) : null;
   const items = budgets.map((b) => {
     const used = spent[b.category] || 0;
-    return { ...b.toJSON(), spent: used, remaining: round2(b.limit - used), percent: Math.round((used / b.limit) * 100) };
+    const item = { ...b.toJSON(), spent: used, remaining: round2(b.limit - used), percent: Math.round((used / b.limit) * 100) };
+    if (live) {
+      const cf = forecast?.sufficient ? forecast.categories.find((c) => c.category === b.category) : null;
+      item.projected = projectCategory({ spent: used, categoryForecast: cf });
+      item.atRisk = item.projected > b.limit;
+    }
+    return item;
   });
   res.json({ month, items });
 };

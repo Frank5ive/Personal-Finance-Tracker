@@ -2,10 +2,15 @@ const PDFDocument = require("pdfkit");
 const Transaction = require("../models/Transaction");
 const User = require("../models/User");
 const { buildSummary, resolvePeriod } = require("../services/reportService");
+const { buildForecast } = require("../services/forecastService");
 const { toCsv } = require("../utils/csv");
 
 exports.summary = async (req, res) => {
   res.json(await buildSummary(req.user.id, req.valid.query));
+};
+
+exports.forecast = async (req, res) => {
+  res.json(await buildForecast(req.user.id, { months: req.valid.query.months }));
 };
 
 // Download transactions for a period as CSV, or a one-page PDF summary.

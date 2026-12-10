@@ -43,6 +43,7 @@ export const goals = {
 
 export const reports = {
   summary: (params) => client.get("/reports/summary", { params: clean(params) }),
+  forecast: (months = 3) => client.get("/reports/forecast", { params: { months } }),
   // Downloads need the auth header, so fetch as a blob and save.
   async download(format, params) {
     const blob = await client.get("/reports/export", { params: clean({ ...params, format }), responseType: "blob" });
